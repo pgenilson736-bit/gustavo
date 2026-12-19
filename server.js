@@ -1,3 +1,4 @@
+require("dotenv").config();
 
 const express = require("express");
 const crypto = require("crypto");
@@ -27,6 +28,7 @@ function autenticar(req, res, next) {
     next();
 }
 
+// Verificação pública
 app.get("/health", (req, res) => {
     res.json({
         online: true,
@@ -34,14 +36,14 @@ app.get("/health", (req, res) => {
     });
 });
 
+// Roblox consulta a fila
 app.get("/roblox/next", autenticar, (req, res) => {
     const solicitacao = fila.shift() || null;
 
-    res.json({
-        solicitacao
-    });
+    res.json({ solicitacao });
 });
 
+// Roblox devolve o resultado
 app.post("/roblox/result", autenticar, (req, res) => {
     const { id, sucesso, mensagem } = req.body;
 
@@ -61,11 +63,16 @@ app.post("/roblox/result", autenticar, (req, res) => {
         data: new Date().toISOString()
     });
 
-    console.log("[ZONA DO GRAU] Resultado recebido:", id, sucesso);
+    console.log(
+        "[ZONA DO GRAU] Resultado recebido:",
+        id,
+        sucesso
+    );
 
     res.json({ recebido: true });
 });
 
+// Discord envia solicitações
 app.post("/discord/queue", autenticar, (req, res) => {
     const { acao, nick, motivo, mensagem } = req.body;
 
@@ -75,10 +82,10 @@ app.post("/discord/queue", autenticar, (req, res) => {
         });
     }
 
-    if (acao !== "aviso" && (
-        typeof nick !== "string" ||
-        !nick.trim()
-    )) {
+    if (
+        acao !== "aviso" &&
+        (typeof nick !== "string" || !nick.trim())
+    ) {
         return res.status(400).json({
             erro: "Nick inválido."
         });
@@ -101,7 +108,11 @@ app.post("/discord/queue", autenticar, (req, res) => {
 
     fila.push(solicitacao);
 
-    console.log("[ZONA DO GRAU] Solicitação adicionada:", solicitacao.id);
+    console.log(
+        "[ZONA DO GRAU] Solicitação adicionada:",
+        solicitacao.id,
+        acao
+    );
 
     res.json({
         recebida: true,
@@ -109,6 +120,7 @@ app.post("/discord/queue", autenticar, (req, res) => {
     });
 });
 
+// Tratamento de erros
 app.use((erro, req, res, next) => {
     console.error("[ZONA DO GRAU] Erro:", erro.message);
 
@@ -117,7 +129,11 @@ app.use((erro, req, res, next) => {
     });
 });
 
+// Inicia servidor e depois o bot
 app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[ZONA DO GRAU] Servidor iniciado na porta ${PORT}`);
-});
+    console.log(
+        `[ZONA DO GRAU] Servidor iniciado na porta ${PORT}`
+    );
 
+    require("./index.js");
+});
