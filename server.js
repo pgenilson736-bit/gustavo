@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const express = require("express");
@@ -134,6 +135,8 @@ app.listen(PORT, "0.0.0.0", () => {
     console.log(
         `[ZONA DO GRAU] Servidor iniciado na porta ${PORT}`
     );
+
+    console.log("[TESTE] Chamando index.js agora...");
 
     require("./index.js");
 });
