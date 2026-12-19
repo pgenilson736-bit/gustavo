@@ -1,1 +1,247 @@
+require("dotenv").config();
 
+const {
+    Client,
+    GatewayIntentBits,
+    SlashCommandBuilder,
+    REST,
+    Routes
+} = require("discord.js");
+
+const client = new Client({
+    intents: [GatewayIntentBits.Guilds]
+});
+
+// CARGO AUTORIZADO
+const CARGO_AUTORIZADO = "1583049581686685736";
+
+// ENDEREÇO LOCAL DO SERVIDOR
+const PORT = process.env.PORT || 3000;
+const API_URL = `http://127.0.0.1:${PORT}`;
+
+// COMANDOS
+const commands = [
+    new SlashCommandBuilder()
+        .setName("ping")
+        .setDescription("Verifica se o bot está funcionando"),
+
+    new SlashCommandBuilder()
+        .setName("online")
+        .setDescription("Verifica o servidor da integração Roblox"),
+
+    new SlashCommandBuilder()
+        .setName("ban")
+        .setDescription("Solicita o banimento de um jogador")
+        .addStringOption(option =>
+            option.setName("nick")
+                .setDescription("Nick do jogador no Roblox")
+                .setRequired(true))
+        .addStringOption(option =>
+            option.setName("motivo")
+                .setDescription("Motivo do banimento")
+                .setRequired(true)),
+
+    new SlashCommandBuilder()
+        .setName("unban")
+        .setDescription("Solicita o desbanimento de um jogador")
+        .addStringOption(option =>
+            option.setName("nick")
+                .setDescription("Nick do jogador no Roblox")
+                .setRequired(true)),
+
+    new SlashCommandBuilder()
+        .setName("kick")
+        .setDescription("Solicita a expulsão de um jogador")
+        .addStringOption(option =>
+            option.setName("nick")
+                .setDescription("Nick do jogador no Roblox")
+                .setRequired(true))
+        .addStringOption(option =>
+            option.setName("motivo")
+                .setDescription("Motivo da expulsão")
+                .setRequired(true)),
+
+    new SlashCommandBuilder()
+        .setName("aviso")
+        .setDescription("Envia uma solicitação de aviso")
+        .addStringOption(option =>
+            option.setName("mensagem")
+                .setDescription("Mensagem do aviso")
+                .setRequired(true))
+].map(command => command.toJSON());
+
+// REGISTRAR COMANDOS NO DISCORD
+async function registrarComandos() {
+    const rest = new REST({ version: "10" })
+        .setToken(process.env.DISCORD_TOKEN);
+
+    await rest.put(
+        Routes.applicationGuildCommands(
+            process.env.CLIENT_ID,
+            process.env.GUILD_ID
+        ),
+        { body: commands }
+    );
+
+    console.log("[ZONA DO GRAU] Comandos registrados!");
+}
+
+// BOT ONLINE
+client.once("clientReady", () => {
+    console.log(
+        `[ZONA DO GRAU] Bot online como ${client.user.tag}`
+    );
+});
+
+// RECEBER COMANDOS
+client.on("interactionCreate", async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+
+    if (!interaction.inGuild()) {
+        return interaction.reply({
+            content: "Este comando só pode ser utilizado dentro do servidor.",
+            ephemeral: true
+        });
+    }
+
+    // VERIFICAR CARGO AUTORIZADO
+    try {
+        const membro = await interaction.guild.members.fetch(
+            interaction.user.id
+        );
+
+        if (!membro.roles.cache.has(CARGO_AUTORIZADO)) {
+            return interaction.reply({
+                content: "Você não tem o cargo necessário para utilizar os comandos do ZONA DO GRAU.",
+                ephemeral: true
+            });
+        }
+    } catch (error) {
+        console.error(
+            "[ZONA DO GRAU] Erro ao verificar cargo:",
+            error
+        );
+
+        return interaction.reply({
+            content: "Não foi possível verificar suas permissões.",
+            ephemeral: true
+        });
+    }
+
+    // PING
+    if (interaction.commandName === "ping") {
+        return interaction.reply({
+            content: "Pong! ZONA DO GRAU está funcionando!",
+            ephemeral: true
+        });
+    }
+
+    // STATUS DO SERVIDOR
+    if (interaction.commandName === "online") {
+        await interaction.deferReply({ ephemeral: true });
+
+        try {
+            const resposta = await fetch(`${API_URL}/health`);
+            const dados = await resposta.json();
+
+            if (!resposta.ok || !dados.online) {
+                throw new Error("Servidor indisponível");
+            }
+
+            return interaction.editReply(
+                "Servidor ZONA DO GRAU: ONLINE.\n" +
+                "A conexão com o servidor está funcionando. Isso não confirma, por si só, que o Roblox está processando comandos."
+            );
+        } catch (error) {
+            console.error("[ZONA DO GRAU] Erro no online:", error);
+
+            return interaction.editReply(
+                "Não foi possível consultar o servidor."
+            );
+        }
+    }
+
+    // PREPARAR SOLICITAÇÃO
+    const acao = interaction.commandName;
+
+    const nick = interaction.options.getString("nick");
+    const motivo = interaction.options.getString("motivo");
+    const mensagem = interaction.options.getString("mensagem");
+
+    await interaction.deferReply({ ephemeral: true });
+
+    try {
+        const resposta = await fetch(`${API_URL}/discord/queue`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${process.env.ROBLOX_API_KEY}`
+            },
+            body: JSON.stringify({
+                acao,
+                nick,
+                motivo,
+                mensagem
+            })
+        });
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok) {
+            throw new Error(dados.erro || "Falha ao enviar solicitação");
+        }
+
+        console.log(
+            `[ZONA DO GRAU] ${interaction.user.tag} enviou /${acao}. ID: ${dados.id}`
+        );
+
+        return interaction.editReply(
+            `Solicitação **/${acao}** enviada para a fila do ZONA DO GRAU!\n` +
+            `ID: \`${dados.id}\`\n` +
+            `Aguardando o Roblox consultar e processar a solicitação.`
+        );
+
+    } catch (error) {
+        console.error(
+            `[ZONA DO GRAU] Erro no comando /${acao}:`,
+            error
+        );
+
+        return interaction.editReply(
+            `Não foi possível enviar a solicitação: ${error.message}`
+        );
+    }
+});
+
+// INICIAR BOT
+async function iniciar() {
+    try {
+        const obrigatorias = [
+            "DISCORD_TOKEN",
+            "CLIENT_ID",
+            "GUILD_ID",
+            "ROBLOX_API_KEY"
+        ];
+
+        const faltando = obrigatorias.filter(
+            nome => !process.env[nome]
+        );
+
+        if (faltando.length > 0) {
+            throw new Error(
+                `Variáveis ausentes: ${faltando.join(", ")}`
+            );
+        }
+
+        await registrarComandos();
+        await client.login(process.env.DISCORD_TOKEN);
+
+    } catch (error) {
+        console.error(
+            "[ZONA DO GRAU] Erro ao iniciar o bot:",
+            error
+        );
+    }
+}
+
+iniciar();
